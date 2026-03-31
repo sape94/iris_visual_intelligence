@@ -31,3 +31,6 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/iris"]
+
+[project.scripts]
+iris = "iris.cli:app"
