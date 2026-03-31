@@ -1,7 +1,11 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "iris-visual-intelligence"
 version = "0.1.0"
-description = "Add your description here"
+description = "A two-stage visual intelligence pipeline using Google Cloud Vision and Anthropic Claude"
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=0.87.0",
@@ -24,3 +28,6 @@ dev = [
     "pytest-mock>=3.15.1",
     "ruff>=0.15.8",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/iris"]
