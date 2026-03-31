@@ -120,6 +120,7 @@ async def run(
 
     # --- Assemble report ---
     confidence = _compute_confidence(payload, reasoning)
+    feature_count = len(settings.vision_feature_list)
 
     report = IrisReport(
         image_source=source_label,
@@ -131,6 +132,7 @@ async def run(
         generated_at=datetime.now(timezone.utc),
         vision_latency_ms=vision_ms,
         claude_latency_ms=claude_ms,
+        vision_feature_count=feature_count,
     )
 
     logger.info(
@@ -138,6 +140,7 @@ async def run(
         source=source_label,
         mode=config.mode.value,
         confidence=round(confidence, 3),
+        vision_feature_count=feature_count,
     )
     return report
 

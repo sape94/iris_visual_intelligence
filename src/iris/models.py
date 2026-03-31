@@ -159,3 +159,4 @@ class IrisReport(BaseModel):
     generated_at: datetime
     vision_latency_ms: float
     claude_latency_ms: float
+    vision_feature_count: int = 0
