@@ -3,4 +3,15 @@ name = "iris-visual-intelligence"
 version = "0.1.0"
 description = "Add your description here"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "anthropic>=0.87.0",
+    "google-cloud-vision>=3.13.0",
+    "httpx>=0.28.1",
+    "pillow>=12.1.1",
+    "pydantic>=2.12.5",
+    "pydantic-settings>=2.13.1",
+    "python-dotenv>=1.2.2",
+    "rich>=14.3.3",
+    "structlog>=25.5.0",
+    "typer>=0.24.1",
+]
