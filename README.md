@@ -6,17 +6,14 @@ to analyze images and produce domain-specific outputs.
 
 ## Architecture
 
-```
-                         Iris Pipeline
-  ┌──────────┐      ┌─────────────────┐      ┌──────────────┐
-  │          │      │   Stage 1:      │      │  Stage 2:    │
-  │  Image   │─────▶│   Perception    │─────▶│  Reasoning   │──────▶ Report
-  │  Source   │      │  (Vision API)   │      │  (Claude)    │
-  └──────────┘      └─────────────────┘      └──────────────┘
-   path / URL        OCR, objects,            Typed payload    JSON, Markdown,
-                     labels, colors,          only — never     Rich terminal
-                     safe search,             raw image bytes
-                     landmarks
+```mermaid
+flowchart LR
+    A["🖼️ Image Source\n(path / URL)"] -->|raw bytes| B["Stage 1: Perception\n(Google Cloud Vision API)"]
+    B -->|"PerceptionPayload JSON\n(typed, no raw image)"| C["Stage 2: Reasoning\n(Anthropic Claude)"]
+    C -->|IrisReport| D["📄 Report Output"]
+
+    B -.- B1["OCR text & blocks\nObject detection\nLabel taxonomy\nDominant colors\nSafe search\nLandmarks"]
+    D -.- D1["JSON file\nMarkdown file\nRich terminal"]
 ```
 
 ### The Architectural Principle
