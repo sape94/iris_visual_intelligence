@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,7 +14,16 @@ import structlog
 from google.api_core.exceptions import ResourceExhausted
 from google.cloud import vision
 
-from iris.models import ImageSource
+from iris.models import (
+    BoundingBox,
+    ColorProperty,
+    DetectedLabel,
+    DetectedObject,
+    DetectedText,
+    ImageSource,
+    PerceptionPayload,
+    SafeSearchResult,
+)
 
 if TYPE_CHECKING:
     from google.cloud.vision_v1.types import AnnotateImageResponse
@@ -114,3 +124,144 @@ class VisionClient:
                 return resp.content
 
         raise ValueError("ImageSource must have either path or url set")
+
+
+_SAFE_SEARCH_MAP = {
+    0: "VERY_UNLIKELY",
+    1: "VERY_UNLIKELY",
+    2: "UNLIKELY",
+    3: "POSSIBLE",
+    4: "LIKELY",
+    5: "VERY_LIKELY",
+}
+
+
+def build_perception_payload(
+    response: AnnotateImageResponse,
+    image_hash: str,
+    image_bytes: bytes | None = None,
+) -> PerceptionPayload:
+    """Map a raw Vision API response into a typed PerceptionPayload.
+
+    All fields are safely absent when the corresponding feature was not
+    requested.  ``image_bytes`` is used only to extract width/height via
+    Pillow; pass ``None`` to skip dimension detection.
+    """
+    width_px: int | None = None
+    height_px: int | None = None
+    if image_bytes:
+        try:
+            import io
+
+            from PIL import Image
+
+            img = Image.open(io.BytesIO(image_bytes))
+            width_px, height_px = img.size
+        except Exception:
+            pass
+
+    # OCR / text detection
+    ocr: DetectedText | None = None
+    if response.full_text_annotation and response.full_text_annotation.text:
+        ft = response.full_text_annotation
+        blocks: list[str] = []
+        for page in ft.pages:
+            for block in page.blocks:
+                paragraphs_text: list[str] = []
+                for paragraph in block.paragraphs:
+                    words_text: list[str] = []
+                    for word in paragraph.words:
+                        symbols = "".join(s.text for s in word.symbols)
+                        words_text.append(symbols)
+                    paragraphs_text.append(" ".join(words_text))
+                blocks.append("\n".join(paragraphs_text))
+
+        lang_hints: list[str] = []
+        if ft.pages:
+            for prop in ft.pages[0].property.detected_languages:
+                lang_hints.append(prop.language_code)
+
+        ocr = DetectedText(
+            full_text=ft.text,
+            blocks=blocks,
+            language_hints=lang_hints,
+        )
+    elif response.text_annotations:
+        full_text = response.text_annotations[0].description
+        ocr = DetectedText(
+            full_text=full_text,
+            blocks=[full_text],
+            language_hints=[],
+        )
+
+    # Object detection
+    objects: list[DetectedObject] = []
+    for obj in response.localized_object_annotations:
+        vertices = obj.bounding_poly.normalized_vertices
+        if len(vertices) >= 4:
+            xs = [v.x for v in vertices]
+            ys = [v.y for v in vertices]
+            bbox = BoundingBox(
+                x_min=min(xs), y_min=min(ys), x_max=max(xs), y_max=max(ys),
+            )
+        else:
+            bbox = BoundingBox(x_min=0, y_min=0, x_max=0, y_max=0)
+        objects.append(
+            DetectedObject(
+                name=obj.name,
+                confidence=round(float(obj.score), 4),
+                bounding_box=bbox,
+            ),
+        )
+
+    # Label detection
+    labels: list[DetectedLabel] = [
+        DetectedLabel(
+            description=lbl.description,
+            score=round(float(lbl.score), 4),
+            topicality=round(float(lbl.topicality), 4),
+        )
+        for lbl in response.label_annotations
+    ]
+
+    # Dominant colors (image properties)
+    dominant_colors: list[ColorProperty] = []
+    if response.image_properties_annotation:
+        for color_info in response.image_properties_annotation.dominant_colors.colors:
+            dominant_colors.append(
+                ColorProperty(
+                    red=int(color_info.color.red),
+                    green=int(color_info.color.green),
+                    blue=int(color_info.color.blue),
+                    score=round(float(color_info.score), 4),
+                    pixel_fraction=round(float(color_info.pixel_fraction), 4),
+                ),
+            )
+
+    # Safe search
+    safe_search: SafeSearchResult | None = None
+    ss = response.safe_search_annotation
+    if ss and (ss.adult or ss.violence or ss.racy):
+        safe_search = SafeSearchResult(
+            adult=_SAFE_SEARCH_MAP.get(int(ss.adult), "VERY_UNLIKELY"),
+            violence=_SAFE_SEARCH_MAP.get(int(ss.violence), "VERY_UNLIKELY"),
+            racy=_SAFE_SEARCH_MAP.get(int(ss.racy), "VERY_UNLIKELY"),
+        )
+
+    # Landmark
+    landmark: str | None = None
+    if response.landmark_annotations:
+        landmark = response.landmark_annotations[0].description
+
+    return PerceptionPayload(
+        image_hash=image_hash,
+        width_px=width_px,
+        height_px=height_px,
+        ocr=ocr,
+        objects=objects,
+        labels=labels,
+        dominant_colors=dominant_colors,
+        safe_search=safe_search,
+        landmark=landmark,
+        annotated_at=datetime.now(timezone.utc),
+    )
